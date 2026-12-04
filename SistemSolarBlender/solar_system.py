@@ -56,6 +56,8 @@ LOOP_DAYS = 686.98
 MAX_ORBIT_REVS = 10
 MAX_SPIN_REVS = 12
 
+SUN_EMISSION = 2.0            # stralucirea suprafetei Soarelui (vezi make_sun_material)
+SUN_LIMB_DARKENING = 0.6      # cat de intunecata e marginea discului (0 = deloc)
 SUN_SPIN_DAYS = 25.38         # rotatia Soarelui la ecuator
 SUN_MAX_SPIN_REVS = 1         # textura mare a Soarelui ar "fierbe" daca s-ar roti repede
 
@@ -408,7 +410,17 @@ def create_orbit_ring(name, radius, material, collection, parent=None,
 # Materiale
 # =============================================================================
 def make_sun_material():
-    """Soarele emite lumina proprie: zgomot -> ColorRamp portocaliu/galben -> Emission."""
+    """Soarele emite lumina proprie: zgomot -> ColorRamp -> Emission.
+
+    Doua detalii il fac sa arate ca o sfera incandescenta, nu ca un disc alb:
+    * Intensitatea emisiei este moderata (SUN_EMISSION). La valori mari
+      (ex. 10) fiecare pixel se satureaza in alb si textura dispare.
+    * Intunecarea la margine ("limb darkening"): la marginea discului privim
+      oblic prin straturi mai reci ale atmosferei solare, deci marginea pare
+      mai intunecata. Nodul Layer Weight -> Facing da 0 in centrul discului
+      (suprafata orientata spre camera) si 1 la margine, iar
+          intensitate = SUN_EMISSION * (1 - SUN_LIMB_DARKENING * facing)
+    """
     mat = bpy.data.materials.new("Sun_Emission")
     nt = enable_nodes(mat)
     nt.nodes.clear()
@@ -418,26 +430,43 @@ def make_sun_material():
     coord = nt.nodes.new("ShaderNodeTexCoord")
     noise = nt.nodes.new("ShaderNodeTexNoise")
     ramp = nt.nodes.new("ShaderNodeValToRGB")
+    layer = nt.nodes.new("ShaderNodeLayerWeight")
+    limb = nt.nodes.new("ShaderNodeMath")
+    strength = nt.nodes.new("ShaderNodeMath")
 
     coord.location = (-800, 0)
     noise.location = (-600, 0)
     ramp.location = (-350, 0)
+    layer.location = (-600, -300)
+    limb.location = (-400, -300)
+    strength.location = (-200, -300)
     emit.location = (-100, 0)
     out.location = (150, 0)
 
     noise.noise_dimensions = "3D"
-    noise.inputs["Scale"].default_value = 5.0
+    noise.inputs["Scale"].default_value = 6.0
     noise.inputs["Detail"].default_value = 8.0
     noise.inputs["Roughness"].default_value = 0.6
+    # Zgomotul are valori in jurul lui 0.5, deci opririle apropiate de mijloc
+    # dau contrast: zone mai reci (rosu-portocaliu) si granule fierbinti (galben).
     configure_ramp(ramp, [
-        (0.25, (1.00, 0.35, 0.02, 1.0)),   # portocaliu
-        (0.75, (1.00, 0.75, 0.10, 1.0)),   # galben
+        (0.40, (1.00, 0.25, 0.01, 1.0)),   # rosu-portocaliu
+        (0.50, (1.00, 0.55, 0.05, 1.0)),   # portocaliu
+        (0.62, (1.00, 0.85, 0.30, 1.0)),   # galben deschis
     ])
-    emit.inputs["Strength"].default_value = 10.0
+
+    limb.operation = "MULTIPLY_ADD"        # facing * (-k) + 1
+    limb.inputs[1].default_value = -SUN_LIMB_DARKENING
+    limb.inputs[2].default_value = 1.0
+    strength.operation = "MULTIPLY"
+    strength.inputs[1].default_value = SUN_EMISSION
 
     nt.links.new(coord.outputs["Generated"], noise.inputs["Vector"])
     nt.links.new(noise.outputs["Fac"], ramp.inputs["Fac"])
     nt.links.new(ramp.outputs["Color"], emit.inputs["Color"])
+    nt.links.new(layer.outputs["Facing"], limb.inputs[0])
+    nt.links.new(limb.outputs["Value"], strength.inputs[0])
+    nt.links.new(strength.outputs["Value"], emit.inputs["Strength"])
     nt.links.new(emit.outputs["Emission"], out.inputs["Surface"])
     return mat
 
