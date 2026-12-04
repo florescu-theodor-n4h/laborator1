@@ -9,6 +9,7 @@ rulat de oricate ori.
 """
 import math
 
+import bmesh
 import bpy
 from mathutils import Vector
 
@@ -107,13 +108,6 @@ def clear_scene(scene):
                     removed = True
 
 
-def move_to_collection(obj, collection):
-    """Muta obiectul din colectiile curente in colectia data."""
-    for c in list(obj.users_collection):
-        c.objects.unlink(obj)
-    collection.objects.link(obj)
-
-
 def shade_smooth(obj):
     """Umbrire neteda: normalele se interpoleaza intre fete (sfera fara fatete)."""
     mesh = obj.data
@@ -205,38 +199,82 @@ def create_empty(name, location, parent, collection, size=0.4):
     return empty
 
 
-def create_sphere(name, radius, location, material, collection, parent=None):
-    """Creeaza o sfera UV cu materialul dat."""
-    bpy.ops.mesh.primitive_uv_sphere_add(
-        segments=64, ring_count=32, radius=radius, location=location
-    )
-    obj = bpy.context.active_object
-    obj.name = name
-    obj.data.name = name + "_Mesh"
-    obj.data.materials.append(material)
-    shade_smooth(obj)
-    move_to_collection(obj, collection)
+def new_mesh_object(name, mesh, material, collection, location, parent=None):
+    """Leaga un mesh de un obiect nou, ii da materialul si il pune in colectie.
+
+    Obiectele se creeaza direct prin bpy.data, nu prin bpy.ops: operatorii
+    depind de contextul interfetei (obiect activ, mod de editare, fereastra),
+    pe cand bpy.data functioneaza la fel si din consola, si in --background.
+    """
+    mesh.materials.append(material)
+    obj = bpy.data.objects.new(name, mesh)
+    obj.location = location
+    collection.objects.link(obj)
     if parent is not None:
         obj.parent = parent
     return obj
 
 
+def create_sphere(name, radius, location, material, collection, parent=None):
+    """Creeaza o sfera UV (64 meridiane x 32 paralele) cu materialul dat."""
+    mesh = bpy.data.meshes.new(name + "_Mesh")
+    bm = bmesh.new()
+    bmesh.ops.create_uvsphere(bm, u_segments=64, v_segments=32,
+                              radius=radius, calc_uvs=True)
+    bm.to_mesh(mesh)
+    bm.free()
+    obj = new_mesh_object(name, mesh, material, collection, location, parent)
+    shade_smooth(obj)
+    return obj
+
+
+def torus_mesh(name, major_radius, minor_radius, major_segments, minor_segments):
+    """Construieste un tor din ecuatia lui parametrica.
+
+    Un punct al torului depinde de doua unghiuri:
+        u = unghiul in jurul axei Z (de-a lungul orbitei),
+        v = unghiul in jurul tubului.
+        x = (R + r*cos v) * cos u
+        y = (R + r*cos v) * sin u
+        z =  r * sin v
+    unde R = raza orbitei (major_radius), r = grosimea tubului (minor_radius).
+    Varfurile se genereaza pe o grila (u, v), iar fiecare celula a grilei
+    devine un patrulater; indicii se iau modulo numarul de segmente ca tubul
+    sa se inchida in ambele directii.
+    """
+    verts = []
+    for i in range(major_segments):
+        u = math.tau * i / major_segments
+        for j in range(minor_segments):
+            v = math.tau * j / minor_segments
+            ring = major_radius + minor_radius * math.cos(v)
+            verts.append((ring * math.cos(u), ring * math.sin(u),
+                          minor_radius * math.sin(v)))
+
+    def index(i, j):
+        return (i % major_segments) * minor_segments + (j % minor_segments)
+
+    # Ordinea varfurilor (u, v) -> (u+1, v) -> (u+1, v+1) -> (u, v+1) face ca
+    # normala fiecarei fete sa fie orientata spre exteriorul tubului.
+    faces = [
+        (index(i, j), index(i + 1, j), index(i + 1, j + 1), index(i, j + 1))
+        for i in range(major_segments)
+        for j in range(minor_segments)
+    ]
+    mesh = bpy.data.meshes.new(name)
+    mesh.from_pydata(verts, [], faces)
+    mesh.validate()
+    mesh.update(calc_edges=True)
+    return mesh
+
+
 def create_orbit_ring(name, radius, material, collection, parent=None,
                       minor_radius=0.03, segments=180):
     """Creeaza un tor subtire care deseneaza traiectoria (orbita) unei planete."""
-    bpy.ops.mesh.primitive_torus_add(
-        major_segments=segments, minor_segments=8,
-        major_radius=radius, minor_radius=minor_radius,
-        location=(0.0, 0.0, 0.0),
-    )
-    ring = bpy.context.active_object
-    ring.name = name
-    ring.data.name = name + "_Mesh"
-    ring.data.materials.append(material)
-    move_to_collection(ring, collection)
+    mesh = torus_mesh(name + "_Mesh", radius, minor_radius, segments, 8)
+    ring = new_mesh_object(name, mesh, material, collection, (0.0, 0.0, 0.0), parent)
+    shade_smooth(ring)
     disable_shadow_casting(ring)
-    if parent is not None:
-        ring.parent = parent
     return ring
 
 
