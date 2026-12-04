@@ -72,6 +72,8 @@ STAR_SIZE = 0.08              # raza unei stele, ca fractiune din celula
 STAR_BRIGHTNESS_EXP = 4.0     # cat de rare sunt stelele stralucitoare
 STAR_STRENGTH = 3.0           # luminozitatea generala a cerului
 
+CAP_SHARPNESS = 25.0          # cat de brusc trece solul in gheata la calote
+
 # Date reale (NASA Planetary Fact Sheet), rotunjite:
 #   au          = distanta medie fata de Soare, in unitati astronomice
 #   radius      = raza raportata la raza Pamantului
@@ -82,7 +84,8 @@ STAR_STRENGTH = 3.0           # luminozitatea generala a cerului
 #                 Venus NASA da 177.4 grade; asta e acelasi lucru cu 2.6 grade
 #                 si rotatie inversa, iar noi codificam deja sensul invers prin
 #                 spin_days negativ, deci folosim 2.6.
-# Restul cheilor descriu doar aspectul (materialul procedural).
+# Restul cheilor descriu doar aspectul (materialul procedural, vezi
+# make_rocky_material); "polar_cap" adauga calote de gheata la poli.
 PLANETS = [
     {
         "name": "Mercury", "au": 0.387, "radius": 0.383,
@@ -107,6 +110,7 @@ PLANETS = [
             (1.00, (0.85, 0.90, 0.95, 1.0)),   # zapada
         ],
         "scale": 3.0, "detail": 6.0, "distortion": 0.3, "bump": 0.15, "roughness": 0.45,
+        "polar_cap": 0.91,
         "moon": {
             # Distanta Lunii este aleasa artistic (la scara ar fi 0.08 unitati,
             # adica in interiorul Pamantului marit). Luna nu are "spin_days":
@@ -120,8 +124,14 @@ PLANETS = [
     {
         "name": "Mars", "au": 1.524, "radius": 0.532,
         "orbit_days": 686.98, "spin_days": 1.026, "tilt_deg": 25.19,
-        "stops": [(0.30, (0.30, 0.06, 0.02, 1.0)), (0.70, (0.80, 0.28, 0.08, 1.0))],
+        "stops": [
+            (0.30, (0.30, 0.06, 0.02, 1.0)),   # roca bazaltica
+            (0.70, (0.80, 0.28, 0.08, 1.0)),   # praf de oxid de fier
+            (0.90, (0.80, 0.28, 0.08, 1.0)),
+            (1.00, (0.95, 0.92, 0.88, 1.0)),   # gheata (doar in calote)
+        ],
         "scale": 6.0, "detail": 8.0, "distortion": 0.2, "bump": 0.5, "roughness": 0.85,
+        "polar_cap": 0.90,
     },
 ]
 
@@ -478,8 +488,22 @@ def make_sun_material():
     return mat
 
 
-def make_rocky_material(name, stops, scale, detail, distortion, bump, roughness):
-    """Material procedural simplu (Principled BSDF): zgomot -> ColorRamp (+ relief)."""
+def make_rocky_material(name, spec):
+    """Material procedural (Principled BSDF): zgomot -> ColorRamp (+ relief).
+
+    Culoarea vine dintr-un zgomot 3D trecut printr-o rampa de culori (spec
+    "stops"); acelasi zgomot este folosit si ca inaltime pentru nodul Bump,
+    deci zonele colorate diferit au si relief diferit.
+
+    Calote polare (optional, spec "polar_cap" = sinusul latitudinii unde incep):
+    coordonata "Generated" are Z intre 0 (polul sud) si 1 (polul nord), pe axa
+    proprie a planetei, deci calotele urmeaza axa inclinata. Calculul:
+        lat  = |Z - 0.5| * 2                    0 la ecuator, 1 la poli
+        cap  = clamp((lat + 0.1*zgomot - start) * CAP_SHARPNESS)
+        fac  = max(zgomot, cap)                 -> intra in rampa de culori
+    Ultima oprire a rampei este alba, deci unde cap = 1 apare gheata. Zgomotul
+    adunat la latitudine face marginea calotei neregulata, nu un cerc perfect.
+    """
     mat = bpy.data.materials.new(name)
     nt = enable_nodes(mat)
     nt.nodes.clear()
@@ -491,27 +515,59 @@ def make_rocky_material(name, stops, scale, detail, distortion, bump, roughness)
     ramp = nt.nodes.new("ShaderNodeValToRGB")
     bump_node = nt.nodes.new("ShaderNodeBump")
 
-    coord.location = (-900, 0)
-    noise.location = (-700, 0)
+    coord.location = (-1300, 0)
+    noise.location = (-1100, 0)
     ramp.location = (-450, 150)
     bump_node.location = (-450, -150)
     bsdf.location = (-150, 0)
     out.location = (150, 0)
 
     noise.noise_dimensions = "3D"
-    noise.inputs["Scale"].default_value = scale
-    noise.inputs["Detail"].default_value = detail
+    noise.inputs["Scale"].default_value = spec["scale"]
+    noise.inputs["Detail"].default_value = spec["detail"]
     noise.inputs["Roughness"].default_value = 0.55
-    noise.inputs["Distortion"].default_value = distortion
+    noise.inputs["Distortion"].default_value = spec["distortion"]
 
-    configure_ramp(ramp, stops)
+    configure_ramp(ramp, spec["stops"])
 
-    bump_node.inputs["Strength"].default_value = bump
+    bump_node.inputs["Strength"].default_value = spec["bump"]
     bump_node.inputs["Distance"].default_value = 0.05
-    bsdf.inputs["Roughness"].default_value = roughness
+    bsdf.inputs["Roughness"].default_value = spec["roughness"]
 
     nt.links.new(coord.outputs["Generated"], noise.inputs["Vector"])
-    nt.links.new(noise.outputs["Fac"], ramp.inputs["Fac"])
+
+    color_fac = noise.outputs["Fac"]
+    cap_start = spec.get("polar_cap")
+    if cap_start is not None:
+        def math_node(operation, x, y, a=None, b=None, clamp=False):
+            node = nt.nodes.new("ShaderNodeMath")
+            node.operation = operation
+            node.use_clamp = clamp
+            node.location = (x, y)
+            for index, value in ((0, a), (1, b)):
+                if isinstance(value, (int, float)):
+                    node.inputs[index].default_value = value
+                elif value is not None:
+                    nt.links.new(value, node.inputs[index])
+            return node
+
+        separate = nt.nodes.new("ShaderNodeSeparateXYZ")
+        separate.location = (-1100, -350)
+        nt.links.new(coord.outputs["Generated"], separate.inputs["Vector"])
+
+        centered = math_node("SUBTRACT", -900, -350, separate.outputs["Z"], 0.5)
+        lat = math_node("ABSOLUTE", -750, -350, centered.outputs["Value"])
+        lat2 = math_node("MULTIPLY", -600, -350, lat.outputs["Value"], 2.0)
+        ragged = math_node("MULTIPLY_ADD", -900, -550, noise.outputs["Fac"], 0.1)
+        nt.links.new(lat2.outputs["Value"], ragged.inputs[2])
+        cap = math_node("MULTIPLY_ADD", -750, -550, ragged.outputs["Value"],
+                        CAP_SHARPNESS, clamp=True)
+        cap.inputs[2].default_value = -cap_start * CAP_SHARPNESS
+        combined = math_node("MAXIMUM", -600, -550, noise.outputs["Fac"],
+                             cap.outputs["Value"])
+        color_fac = combined.outputs["Value"]
+
+    nt.links.new(color_fac, ramp.inputs["Fac"])
     nt.links.new(ramp.outputs["Color"], bsdf.inputs["Base Color"])
     nt.links.new(noise.outputs["Fac"], bump_node.inputs["Height"])
     nt.links.new(bump_node.outputs["Normal"], bsdf.inputs["Normal"])
@@ -703,10 +759,7 @@ def main():
         anchor = create_empty(name + "_Anchor", (distance, 0.0, 0.0), pivot,
                               collection, size=0.25)
 
-        material = make_rocky_material(
-            name + "_Mat", spec["stops"], spec["scale"], spec["detail"],
-            spec["distortion"], spec["bump"], spec["roughness"],
-        )
+        material = make_rocky_material(name + "_Mat", spec)
         planet = create_sphere(name, scene_radius(spec["radius"]), (0.0, 0.0, 0.0),
                                material, collection, parent=anchor)
         set_axial_tilt(planet, spec["tilt_deg"])
@@ -725,10 +778,7 @@ def main():
         if moon:
             moon_pivot = create_empty(moon["name"] + "_Pivot", (0.0, 0.0, 0.0),
                                       anchor, collection, size=0.25)
-            moon_mat = make_rocky_material(
-                moon["name"] + "_Mat", moon["stops"], moon["scale"], moon["detail"],
-                moon["distortion"], moon["bump"], moon["roughness"],
-            )
+            moon_mat = make_rocky_material(moon["name"] + "_Mat", moon)
             # Luna nu primeste rotatie proprie: fiind copilul pivotului care se
             # roteste, se intoarce o data pe orbita, deci arata Pamantului mereu
             # aceeasi fata (rotatie sincrona), exact ca Luna reala.
