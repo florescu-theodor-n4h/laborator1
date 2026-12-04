@@ -1,0 +1,35 @@
+# EditorConfig: setari comune pentru toate editoarele (Visual Studio,
+# VS Code, Rider etc.). Documentatie: https://editorconfig.org
+root = true
+
+[*]
+indent_style = space
+indent_size = 4
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+# C#: Visual Studio salveaza implicit cu BOM; pastram acelasi format.
+[*.cs]
+charset = utf-8-bom
+
+# Fisierele de proiect XML
+[*.{csproj,props,targets}]
+indent_size = 2
+
+# Fisierele .sln folosesc tab-uri (formatul Visual Studio)
+[*.sln]
+indent_style = tab
+
+# Python (scripturile Blender): PEP 8
+[*.py]
+charset = utf-8
+end_of_line = lf
+max_line_length = 100
+
+[*.{yml,yaml,json}]
+indent_size = 2
+end_of_line = lf
+
+# In Markdown doua spatii la final de rand inseamna rand nou; nu le stergem.
+[*.md]
+trim_trailing_whitespace = false
