@@ -68,8 +68,15 @@ PLANETS = [
 # =============================================================================
 # Functii ajutatoare
 # =============================================================================
-def clear_scene():
-    """Sterge toate obiectele si blocurile de date ramase fara utilizatori."""
+def clear_scene(scene):
+    """Sterge toate obiectele si blocurile de date ramase fara utilizatori.
+
+    Ideea: un bloc de date (mesh, material, world...) poate fi sters in siguranta
+    doar cand nimeni nu il mai foloseste (users == 0). De aceea intai rupem
+    legaturile (obiecte, colectii, world-ul scenei), apoi stergem orfanii.
+    Fara pasul `scene.world = None`, world-ul vechi ramanea folosit de scena si
+    fiecare rulare adauga inca unul ("Starfield_World.001", ".002", ...).
+    """
     try:
         if bpy.context.object is not None and bpy.context.object.mode != "OBJECT":
             bpy.ops.object.mode_set(mode="OBJECT")
@@ -82,13 +89,22 @@ def clear_scene():
     for coll in list(bpy.data.collections):
         bpy.data.collections.remove(coll)
 
-    for datablocks in (
-        bpy.data.meshes, bpy.data.materials, bpy.data.cameras,
-        bpy.data.lights, bpy.data.curves, bpy.data.actions,
-    ):
-        for block in list(datablocks):
-            if block.users == 0:
-                datablocks.remove(block)
+    scene.world = None
+
+    # Stergerea se repeta pana nu mai dispare nimic: un material sters poate
+    # lasa la randul lui alte blocuri fara utilizatori (ex. grupuri de noduri).
+    removed = True
+    while removed:
+        removed = False
+        for datablocks in (
+            bpy.data.meshes, bpy.data.materials, bpy.data.cameras,
+            bpy.data.lights, bpy.data.curves, bpy.data.actions,
+            bpy.data.worlds, bpy.data.node_groups,
+        ):
+            for block in list(datablocks):
+                if block.users == 0:
+                    datablocks.remove(block)
+                    removed = True
 
 
 def move_to_collection(obj, collection):
@@ -411,7 +427,7 @@ def create_camera(scene, collection):
 # =============================================================================
 def main():
     scene = bpy.context.scene
-    clear_scene()
+    clear_scene(scene)
 
     collection = bpy.data.collections.new("Solar_System")
     scene.collection.children.link(collection)
