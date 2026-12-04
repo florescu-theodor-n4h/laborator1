@@ -175,7 +175,15 @@ def force_linear(obj):
 
 
 def animate_z_rotation(obj, revolutions):
-    """Pune chei pentru o rotatie cu viteza constanta in jurul axei Z."""
+    """Pune chei pentru o rotatie cu viteza constanta in jurul axei Z.
+
+    Doua chei sunt suficiente: unghiul 0 la primul cadru si
+    revolutions * 2*pi la cadrul LOOP_END_KEY. Cu interpolare LINIARA unghiul
+    creste uniform intre ele (viteza unghiulara constanta); cu interpolarea
+    implicita (Bezier) miscarea ar accelera la inceput si ar frana la final.
+    Interpolarea se seteaza direct pe chei (force_linear), fara a modifica
+    preferintele utilizatorului din Blender.
+    """
     if revolutions == 0:
         return
     obj.rotation_mode = "XYZ"
@@ -480,14 +488,6 @@ def main():
     setup_render(scene)
     build_world(scene)
 
-    # Cheile noi se creeaza direct LINIARE (si se forteaza si dupa aceea).
-    edit_prefs = bpy.context.preferences.edit
-    previous_interp = edit_prefs.keyframe_new_interpolation_type
-    try:
-        edit_prefs.keyframe_new_interpolation_type = "LINEAR"
-    except Exception:
-        pass
-
     # --- Soarele -------------------------------------------------------------
     sun = create_sphere("Sun", SUN_RADIUS, (0.0, 0.0, 0.0),
                         make_sun_material(), collection)
@@ -532,11 +532,6 @@ def main():
                               collection, parent=moon_pivot,
                               minor_radius=0.012, segments=96)
             animate_z_rotation(moon_pivot, moon["orbit_revs"])
-
-    try:
-        edit_prefs.keyframe_new_interpolation_type = previous_interp
-    except Exception:
-        pass
 
     # --- Camera --------------------------------------------------------------
     create_camera(scene, collection)
