@@ -5,7 +5,7 @@ Cum se ruleaza:
     * din linia de comanda: blender --background --python solar_system.py
 
 Scriptul sterge scena curenta si construieste totul de la zero, deci poate fi
-rulat de oricate ori.
+rulat de oricate ori. Explicatia completa a solutiei este in EXPLICATIE.md.
 """
 import math
 
