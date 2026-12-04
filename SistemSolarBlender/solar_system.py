@@ -1,18 +1,30 @@
+"""Sistem solar animat in Blender (Soare, Mercur, Venus, Pamant + Luna, Marte).
+
+Cum se ruleaza:
+    * in Blender: Scripting -> Open -> solar_system.py -> Run Script
+    * din linia de comanda: blender --background --python solar_system.py
+
+Scriptul sterge scena curenta si construieste totul de la zero, deci poate fi
+rulat de oricate ori.
+"""
 import math
 
 import bpy
 from mathutils import Vector
 
 # =============================================================================
-# Configuration
+# Configurare
 # =============================================================================
 FRAME_START = 1
 FRAME_END = 250
-LOOP_END_KEY = FRAME_END + 1  # key one frame past the end so the loop is seamless
+# Ultima cheie se pune cu un cadru DUPA final: cadrul 251 arata identic cu
+# cadrul 1, deci la redarea in bucla (1..250) nu se vede nicio saritura.
+LOOP_END_KEY = FRAME_END + 1
 
 SUN_RADIUS = 2.0
 
-# Orbit/spin counts are integers so every animation loops perfectly over 250 frames.
+# Numarul de rotatii (orbita/rotatie proprie) este intreg, ca fiecare animatie
+# sa se termine exact in pozitia de start dupa 250 de cadre (bucla perfecta).
 PLANETS = [
     {
         "name": "Mercury", "radius": 0.35, "distance": 5.0,
@@ -54,10 +66,10 @@ PLANETS = [
 
 
 # =============================================================================
-# Helpers
+# Functii ajutatoare
 # =============================================================================
 def clear_scene():
-    """Remove every object and orphaned data block from the file."""
+    """Sterge toate obiectele si blocurile de date ramase fara utilizatori."""
     try:
         if bpy.context.object is not None and bpy.context.object.mode != "OBJECT":
             bpy.ops.object.mode_set(mode="OBJECT")
@@ -80,18 +92,21 @@ def clear_scene():
 
 
 def move_to_collection(obj, collection):
+    """Muta obiectul din colectiile curente in colectia data."""
     for c in list(obj.users_collection):
         c.objects.unlink(obj)
     collection.objects.link(obj)
 
 
 def shade_smooth(obj):
+    """Umbrire neteda: normalele se interpoleaza intre fete (sfera fara fatete)."""
     mesh = obj.data
     mesh.polygons.foreach_set("use_smooth", [True] * len(mesh.polygons))
     mesh.update()
 
 
 def disable_shadow_casting(obj):
+    """Obiectul nu mai arunca umbra (Soarele si orbitele nu trebuie sa blocheze lumina)."""
     try:
         obj.visible_shadow = False
     except AttributeError:
@@ -99,7 +114,7 @@ def disable_shadow_casting(obj):
 
 
 def configure_ramp(ramp_node, stops, interpolation="LINEAR"):
-    """Fill a ColorRamp node with (position, rgba) stops sorted by position."""
+    """Completeaza un nod ColorRamp cu opriri (pozitie, rgba) sortate dupa pozitie."""
     ramp = ramp_node.color_ramp
     ramp.interpolation = interpolation
     elements = ramp.elements
@@ -113,7 +128,7 @@ def configure_ramp(ramp_node, stops, interpolation="LINEAR"):
 
 
 def iter_fcurves(action):
-    """Yield all F-Curves of an action (works with legacy and layered actions)."""
+    """Intoarce toate F-Curve-urile unei actiuni (API vechi si actiuni stratificate)."""
     fcurves = getattr(action, "fcurves", None)
     if fcurves is not None:
         for fc in fcurves:
@@ -127,7 +142,7 @@ def iter_fcurves(action):
 
 
 def force_linear(obj):
-    """Make every keyframe of the object's action LINEAR."""
+    """Face LINIARE toate cheile din actiunea obiectului (viteza constanta)."""
     anim = obj.animation_data
     if anim is None or anim.action is None:
         return
@@ -139,7 +154,7 @@ def force_linear(obj):
 
 
 def animate_z_rotation(obj, revolutions):
-    """Keyframe a constant-speed rotation around Z (linear interpolation)."""
+    """Pune chei pentru o rotatie cu viteza constanta in jurul axei Z."""
     if revolutions == 0:
         return
     obj.rotation_mode = "XYZ"
@@ -152,6 +167,7 @@ def animate_z_rotation(obj, revolutions):
 
 
 def create_empty(name, location, parent, collection, size=0.4):
+    """Creeaza un Empty (obiect fara geometrie) folosit ca pivot de rotatie."""
     empty = bpy.data.objects.new(name, None)
     empty.empty_display_type = "PLAIN_AXES"
     empty.empty_display_size = size
@@ -163,6 +179,7 @@ def create_empty(name, location, parent, collection, size=0.4):
 
 
 def create_sphere(name, radius, location, material, collection, parent=None):
+    """Creeaza o sfera UV cu materialul dat."""
     bpy.ops.mesh.primitive_uv_sphere_add(
         segments=64, ring_count=32, radius=radius, location=location
     )
@@ -179,6 +196,7 @@ def create_sphere(name, radius, location, material, collection, parent=None):
 
 def create_orbit_ring(name, radius, material, collection, parent=None,
                       minor_radius=0.03, segments=180):
+    """Creeaza un tor subtire care deseneaza traiectoria (orbita) unei planete."""
     bpy.ops.mesh.primitive_torus_add(
         major_segments=segments, minor_segments=8,
         major_radius=radius, minor_radius=minor_radius,
@@ -196,9 +214,10 @@ def create_orbit_ring(name, radius, material, collection, parent=None,
 
 
 # =============================================================================
-# Materials
+# Materiale
 # =============================================================================
 def make_sun_material():
+    """Soarele emite lumina proprie: zgomot -> ColorRamp portocaliu/galben -> Emission."""
     mat = bpy.data.materials.new("Sun_Emission")
     mat.use_nodes = True
     nt = mat.node_tree
@@ -221,8 +240,8 @@ def make_sun_material():
     noise.inputs["Detail"].default_value = 8.0
     noise.inputs["Roughness"].default_value = 0.6
     configure_ramp(ramp, [
-        (0.25, (1.00, 0.35, 0.02, 1.0)),   # orange
-        (0.75, (1.00, 0.75, 0.10, 1.0)),   # yellow
+        (0.25, (1.00, 0.35, 0.02, 1.0)),   # portocaliu
+        (0.75, (1.00, 0.75, 0.10, 1.0)),   # galben
     ])
     emit.inputs["Strength"].default_value = 10.0
 
@@ -234,7 +253,7 @@ def make_sun_material():
 
 
 def make_rocky_material(name, stops, scale, detail, distortion, bump, roughness):
-    """Simple procedural Principled BSDF: noise -> ColorRamp (+ bump)."""
+    """Material procedural simplu (Principled BSDF): zgomot -> ColorRamp (+ relief)."""
     mat = bpy.data.materials.new(name)
     mat.use_nodes = True
     nt = mat.node_tree
@@ -276,6 +295,7 @@ def make_rocky_material(name, stops, scale, detail, distortion, bump, roughness)
 
 
 def make_orbit_material():
+    """Material emisiv albastru pentru inelele orbitelor (vizibile si in umbra)."""
     mat = bpy.data.materials.new("Orbit_Ring_Mat")
     mat.use_nodes = True
     nt = mat.node_tree
@@ -290,9 +310,10 @@ def make_orbit_material():
 
 
 # =============================================================================
-# World, lighting, camera, render settings
+# Fundal (world), lumina, camera, setari de randare
 # =============================================================================
 def build_world(scene):
+    """Fundalul: cer negru cu stele obtinute din varfurile unui zgomot."""
     world = bpy.data.worlds.new("Starfield_World")
     world.use_nodes = True
     nt = world.node_tree
@@ -315,7 +336,7 @@ def build_world(scene):
     noise.inputs["Detail"].default_value = 1.0
     noise.inputs["Roughness"].default_value = 0.5
 
-    # Black everywhere except for the tiny peaks of the noise, which become stars.
+    # Negru peste tot, cu exceptia varfurilor mici ale zgomotului, care devin stele.
     configure_ramp(ramp, [
         (0.00, (0.0, 0.0, 0.0, 1.0)),
         (0.68, (0.0, 0.0, 0.0, 1.0)),
@@ -334,6 +355,8 @@ def build_world(scene):
 
 
 def setup_render(scene):
+    """Alege motorul de randare disponibil si seteaza rezolutia si cadrele."""
+    # Numele motorului EEVEE difera intre versiuni; se incearca pe rand.
     for engine in ("BLENDER_EEVEE_NEXT", "BLENDER_EEVEE", "CYCLES"):
         try:
             scene.render.engine = engine
@@ -342,7 +365,7 @@ def setup_render(scene):
             continue
 
     eevee = scene.eevee
-    if hasattr(eevee, "use_bloom"):  # Blender 4.0 / 4.1 only
+    if hasattr(eevee, "use_bloom"):  # doar Blender 4.0 / 4.1
         eevee.use_bloom = True
         eevee.bloom_intensity = 0.15
         eevee.bloom_threshold = 0.8
@@ -356,6 +379,7 @@ def setup_render(scene):
 
 
 def create_sun_light(collection):
+    """Lumina punctiforma din centrul Soarelui, care lumineaza planetele."""
     light_data = bpy.data.lights.new("Sun_Light", type="POINT")
     light_data.energy = 8000.0
     light_data.color = (1.0, 0.85, 0.6)
@@ -367,12 +391,14 @@ def create_sun_light(collection):
 
 
 def create_camera(scene, collection):
+    """Camera fixa, deasupra si in fata sistemului, orientata spre Soare."""
     cam_data = bpy.data.cameras.new("Camera")
     cam_data.lens = 35.0
     cam_data.clip_start = 0.1
     cam_data.clip_end = 500.0
     cam = bpy.data.objects.new("Camera", cam_data)
     cam.location = (0.0, -34.0, 28.0)
+    # Camera priveste de-a lungul axei -Z locale; o rotim spre origine.
     direction = Vector((0.0, 0.0, 0.0)) - cam.location
     cam.rotation_euler = direction.to_track_quat("-Z", "Y").to_euler()
     collection.objects.link(cam)
@@ -381,7 +407,7 @@ def create_camera(scene, collection):
 
 
 # =============================================================================
-# Main build
+# Construirea scenei
 # =============================================================================
 def main():
     scene = bpy.context.scene
@@ -393,7 +419,7 @@ def main():
     setup_render(scene)
     build_world(scene)
 
-    # Keyframes are created as LINEAR from the start (also enforced afterwards).
+    # Cheile noi se creeaza direct LINIARE (si se forteaza si dupa aceea).
     edit_prefs = bpy.context.preferences.edit
     previous_interp = edit_prefs.keyframe_new_interpolation_type
     try:
@@ -401,7 +427,7 @@ def main():
     except Exception:
         pass
 
-    # --- Sun ---------------------------------------------------------------
+    # --- Soarele -------------------------------------------------------------
     sun = create_sphere("Sun", SUN_RADIUS, (0.0, 0.0, 0.0),
                         make_sun_material(), collection)
     disable_shadow_casting(sun)
@@ -410,12 +436,12 @@ def main():
 
     orbit_mat = make_orbit_material()
 
-    # --- Planets -------------------------------------------------------------
+    # --- Planetele -----------------------------------------------------------
     for spec in PLANETS:
         name = spec["name"]
         distance = spec["distance"]
 
-        # Pivot empty at the origin: rotating it makes the planet orbit the Sun.
+        # Pivot (Empty) in origine: rotindu-l, planeta copil se roteste in jurul Soarelui.
         pivot = create_empty(name + "_Pivot", (0.0, 0.0, 0.0), None, collection)
 
         material = make_rocky_material(
@@ -430,7 +456,7 @@ def main():
         animate_z_rotation(pivot, spec["orbit_revs"])
         animate_z_rotation(planet, spec["spin_revs"])
 
-        # --- Moon (orbits Earth) ----------------------------------------------
+        # --- Luna (se roteste in jurul Pamantului) ----------------------------
         moon = spec.get("moon")
         if moon:
             moon_pivot = create_empty(moon["name"] + "_Pivot", (distance, 0.0, 0.0),
@@ -451,11 +477,11 @@ def main():
     except Exception:
         pass
 
-    # --- Camera ------------------------------------------------------------------
+    # --- Camera --------------------------------------------------------------
     create_camera(scene, collection)
 
     scene.frame_set(FRAME_START)
-    print("Solar system built: frames %d-%d" % (FRAME_START, FRAME_END))
+    print("Sistem solar construit: cadrele %d-%d" % (FRAME_START, FRAME_END))
 
 
 if __name__ == "__main__":
