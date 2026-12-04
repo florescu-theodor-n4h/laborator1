@@ -22,48 +22,144 @@ FRAME_END = 250
 # cadrul 1, deci la redarea in bucla (1..250) nu se vede nicio saritura.
 LOOP_END_KEY = FRAME_END + 1
 
-SUN_RADIUS = 2.0
+# -----------------------------------------------------------------------------
+# Scara scenei
+#
+# Sistemul solar real nu incape pe ecran la scara: Soarele are 109 raze
+# terestre, iar Marte este la 1.5 UA (1 UA = 23 455 raze terestre). De aceea
+# NU inventam numere pentru fiecare planeta, ci pornim de la datele reale si
+# le trecem prin cateva formule simple, cu parametrii de mai jos.
+# -----------------------------------------------------------------------------
+SUN_RADIUS = 2.0              # Soarele: ales artistic (la scara ar acoperi totul)
 
-# Numarul de rotatii (orbita/rotatie proprie) este intreg, ca fiecare animatie
-# sa se termine exact in pozitia de start dupa 250 de cadre (bucla perfecta).
+# Distanta in scena = DISTANCE_OFFSET + AU_TO_UNITS * distanta_reala_in_UA.
+# Relatia este liniara, deci ordinea si proportiile dintre orbite se pastreaza;
+# decalajul impinge orbitele in afara Soarelui (marit artistic).
+DISTANCE_OFFSET = 2.0
+AU_TO_UNITS = 9.0
+
+# Raza in scena = EARTH_RADIUS_UNITS * (raza_reala / raza_Pamantului) ** RADIUS_EXPONENT.
+# Un exponent < 1 comprima diferentele: planetele mici raman vizibile, dar
+# ordinea marimilor ramane cea reala (Venus ~ Pamant > Marte > Mercur > Luna).
+EARTH_RADIUS_UNITS = 0.65
+RADIUS_EXPONENT = 0.6
+
+# Timpul: intreaga animatie (FRAME_START..FRAME_END) reprezinta un an martian.
+# Marte, cea mai lenta planeta, face exact o orbita; celelalte fac
+# LOOP_DAYS / perioada orbite, rotunjit la un numar INTREG ca bucla sa fie
+# perfecta (un numar fractionar ar lasa planeta in alt loc la final -> saritura).
+LOOP_DAYS = 686.98
+
+# Limite artistice: valorile reale ar fi prea rapide pentru ochi
+# (ex. Pamantul se roteste de 689 de ori intr-un an martian, adica de ~3 ori
+# pe cadru, ceea ce ar parea o palpaire, nu o rotatie).
+MAX_ORBIT_REVS = 10
+MAX_SPIN_REVS = 12
+
+SUN_SPIN_DAYS = 25.38         # rotatia Soarelui la ecuator
+SUN_MAX_SPIN_REVS = 1         # textura mare a Soarelui ar "fierbe" daca s-ar roti repede
+
+# Camera: privire de sus, la 40 de grade, de la 3.3 ori raza orbitei exterioare
+# (cu obiectiv de 35 mm, orbita lui Marte umple ~2/3 din latimea cadrului).
+CAMERA_DISTANCE_FACTOR = 3.3
+CAMERA_ELEVATION_DEG = 40.0
+
+# Date reale (NASA Planetary Fact Sheet), rotunjite:
+#   au          = distanta medie fata de Soare, in unitati astronomice
+#   radius      = raza raportata la raza Pamantului
+#   orbit_days  = perioada orbitala (cat dureaza un "an" al planetei)
+#   spin_days   = perioada de rotatie siderala; NEGATIVA = rotatie retrograda
+#                 (Venus se roteste invers fata de celelalte planete)
+# Restul cheilor descriu doar aspectul (materialul procedural).
 PLANETS = [
     {
-        "name": "Mercury", "radius": 0.35, "distance": 5.0,
-        "orbit_revs": 6, "spin_revs": 3,
+        "name": "Mercury", "au": 0.387, "radius": 0.383,
+        "orbit_days": 87.97, "spin_days": 58.65,
         "stops": [(0.30, (0.16, 0.15, 0.14, 1.0)), (0.70, (0.58, 0.54, 0.50, 1.0))],
         "scale": 8.0, "detail": 8.0, "distortion": 0.0, "bump": 0.6, "roughness": 0.9,
     },
     {
-        "name": "Venus", "radius": 0.60, "distance": 7.5,
-        "orbit_revs": 4, "spin_revs": 1,
+        "name": "Venus", "au": 0.723, "radius": 0.949,
+        "orbit_days": 224.70, "spin_days": -243.02,
         "stops": [(0.25, (0.55, 0.33, 0.10, 1.0)), (0.75, (0.95, 0.78, 0.42, 1.0))],
         "scale": 4.0, "detail": 5.0, "distortion": 2.5, "bump": 0.1, "roughness": 0.6,
     },
     {
-        "name": "Earth", "radius": 0.65, "distance": 10.5,
-        "orbit_revs": 2, "spin_revs": 6,
+        "name": "Earth", "au": 1.000, "radius": 1.000,
+        "orbit_days": 365.26, "spin_days": 0.997,
         "stops": [
-            (0.00, (0.01, 0.05, 0.25, 1.0)),
-            (0.48, (0.02, 0.18, 0.60, 1.0)),
-            (0.52, (0.08, 0.45, 0.12, 1.0)),
-            (0.72, (0.25, 0.32, 0.10, 1.0)),
-            (1.00, (0.85, 0.90, 0.95, 1.0)),
+            (0.00, (0.01, 0.05, 0.25, 1.0)),   # ocean adanc
+            (0.48, (0.02, 0.18, 0.60, 1.0)),   # ocean de coasta
+            (0.52, (0.08, 0.45, 0.12, 1.0)),   # campie
+            (0.72, (0.25, 0.32, 0.10, 1.0)),   # munte
+            (1.00, (0.85, 0.90, 0.95, 1.0)),   # zapada
         ],
         "scale": 3.0, "detail": 6.0, "distortion": 0.3, "bump": 0.15, "roughness": 0.45,
         "moon": {
-            "name": "Moon", "radius": 0.18, "distance": 1.4,
-            "orbit_revs": 10, "spin_revs": 0,
+            # Distanta Lunii este aleasa artistic (la scara ar fi 0.08 unitati,
+            # adica in interiorul Pamantului marit). Luna nu are "spin_days":
+            # are rotatie sincrona (aceeasi fata spre Pamant), vezi main().
+            "name": "Moon", "distance": 1.3, "radius": 0.273,
+            "orbit_days": 27.32,
             "stops": [(0.30, (0.20, 0.20, 0.20, 1.0)), (0.70, (0.65, 0.65, 0.63, 1.0))],
             "scale": 10.0, "detail": 8.0, "distortion": 0.0, "bump": 0.5, "roughness": 0.95,
         },
     },
     {
-        "name": "Mars", "radius": 0.45, "distance": 14.0,
-        "orbit_revs": 1, "spin_revs": 5,
+        "name": "Mars", "au": 1.524, "radius": 0.532,
+        "orbit_days": 686.98, "spin_days": 1.026,
         "stops": [(0.30, (0.30, 0.06, 0.02, 1.0)), (0.70, (0.80, 0.28, 0.08, 1.0))],
         "scale": 6.0, "detail": 8.0, "distortion": 0.2, "bump": 0.5, "roughness": 0.85,
     },
 ]
+
+
+# =============================================================================
+# Conversia datelor reale in valori pentru scena
+# =============================================================================
+def scene_distance(au):
+    """Distanta fata de Soare in unitati Blender (relatie liniara cu UA)."""
+    return DISTANCE_OFFSET + AU_TO_UNITS * au
+
+
+def scene_radius(radius_vs_earth):
+    """Raza in unitati Blender; exponentul < 1 comprima diferentele de marime."""
+    return EARTH_RADIUS_UNITS * radius_vs_earth ** RADIUS_EXPONENT
+
+
+def loop_revs(period_days, max_abs):
+    """Cate rotatii INTREGI face un corp in timpul buclei (LOOP_DAYS).
+
+    1. valoarea reala: LOOP_DAYS / perioada (ex. Mercur: 686.98 / 87.97 = 7.81)
+    2. rotunjire la intreg, ca la final corpul sa revina exact in pozitia de
+       start (7.81 -> 8); un corp care se misca nu poate deveni static (minim 1)
+    3. limitare la max_abs, ca miscarea sa ramana lizibila
+    Semnul se pastreaza: o perioada negativa inseamna rotatie inversa.
+    """
+    real = LOOP_DAYS / period_days
+    revs = max(1, round(abs(real)))
+    revs = min(revs, max_abs)
+    return int(math.copysign(revs, real))
+
+
+def print_layout():
+    """Afiseaza in consola valorile calculate, ca sa poata fi verificate."""
+    print("%-8s %9s %9s %12s %12s" % ("corp", "distanta", "raza", "orbite", "rotatii"))
+    print("%-8s %9.2f %9.2f %12s %5.1f -> %3d" % (
+        "Sun", 0.0, SUN_RADIUS, "-", LOOP_DAYS / SUN_SPIN_DAYS,
+        loop_revs(SUN_SPIN_DAYS, SUN_MAX_SPIN_REVS)))
+    for spec in PLANETS:
+        bodies = [(spec, scene_distance(spec["au"]))]
+        if spec.get("moon"):
+            bodies.append((spec["moon"], spec["moon"]["distance"]))
+        for body, distance in bodies:
+            spin = ("%5.1f -> %3d" % (LOOP_DAYS / body["spin_days"],
+                                      loop_revs(body["spin_days"], MAX_SPIN_REVS))
+                    if "spin_days" in body else "sincrona")
+            print("%-8s %9.2f %9.2f %5.1f -> %3d %12s" % (
+                body["name"], distance, scene_radius(body["radius"]),
+                LOOP_DAYS / body["orbit_days"],
+                loop_revs(body["orbit_days"], MAX_ORBIT_REVS), spin))
 
 
 # =============================================================================
@@ -459,14 +555,22 @@ def create_sun_light(collection):
     return light
 
 
-def create_camera(scene, collection):
-    """Camera fixa, deasupra si in fata sistemului, orientata spre Soare."""
+def create_camera(scene, collection, outer_radius):
+    """Camera fixa, deasupra si in fata sistemului, orientata spre Soare.
+
+    Pozitia se calculeaza din raza celei mai indepartate orbite, ca toate
+    orbitele sa incapa in cadru oricum s-ar schimba scara:
+        distanta = CAMERA_DISTANCE_FACTOR * raza_exterioara
+        inaltime = distanta * sin(unghi), departare pe -Y = distanta * cos(unghi)
+    """
     cam_data = bpy.data.cameras.new("Camera")
     cam_data.lens = 35.0
     cam_data.clip_start = 0.1
     cam_data.clip_end = 500.0
     cam = bpy.data.objects.new("Camera", cam_data)
-    cam.location = (0.0, -34.0, 28.0)
+    distance = CAMERA_DISTANCE_FACTOR * outer_radius
+    elevation = math.radians(CAMERA_ELEVATION_DEG)
+    cam.location = (0.0, -distance * math.cos(elevation), distance * math.sin(elevation))
     # Camera priveste de-a lungul axei -Z locale; o rotim spre origine.
     direction = Vector((0.0, 0.0, 0.0)) - cam.location
     cam.rotation_euler = direction.to_track_quat("-Z", "Y").to_euler()
@@ -492,7 +596,7 @@ def main():
     sun = create_sphere("Sun", SUN_RADIUS, (0.0, 0.0, 0.0),
                         make_sun_material(), collection)
     disable_shadow_casting(sun)
-    animate_z_rotation(sun, 1)
+    animate_z_rotation(sun, loop_revs(SUN_SPIN_DAYS, SUN_MAX_SPIN_REVS))
     create_sun_light(collection)
 
     orbit_mat = make_orbit_material()
@@ -500,7 +604,7 @@ def main():
     # --- Planetele -----------------------------------------------------------
     for spec in PLANETS:
         name = spec["name"]
-        distance = spec["distance"]
+        distance = scene_distance(spec["au"])
 
         # Pivot (Empty) in origine: rotindu-l, planeta copil se roteste in jurul Soarelui.
         pivot = create_empty(name + "_Pivot", (0.0, 0.0, 0.0), None, collection)
@@ -509,13 +613,13 @@ def main():
             name + "_Mat", spec["stops"], spec["scale"], spec["detail"],
             spec["distortion"], spec["bump"], spec["roughness"],
         )
-        planet = create_sphere(name, spec["radius"], (distance, 0.0, 0.0),
+        planet = create_sphere(name, scene_radius(spec["radius"]), (distance, 0.0, 0.0),
                                material, collection, parent=pivot)
 
         create_orbit_ring(name + "_Orbit", distance, orbit_mat, collection)
 
-        animate_z_rotation(pivot, spec["orbit_revs"])
-        animate_z_rotation(planet, spec["spin_revs"])
+        animate_z_rotation(pivot, loop_revs(spec["orbit_days"], MAX_ORBIT_REVS))
+        animate_z_rotation(planet, loop_revs(spec["spin_days"], MAX_SPIN_REVS))
 
         # --- Luna (se roteste in jurul Pamantului) ----------------------------
         moon = spec.get("moon")
@@ -526,15 +630,21 @@ def main():
                 moon["name"] + "_Mat", moon["stops"], moon["scale"], moon["detail"],
                 moon["distortion"], moon["bump"], moon["roughness"],
             )
-            create_sphere(moon["name"], moon["radius"], (moon["distance"], 0.0, 0.0),
+            # Luna nu primeste rotatie proprie: fiind copilul pivotului care se
+            # roteste, se intoarce o data pe orbita, deci arata Pamantului mereu
+            # aceeasi fata (rotatie sincrona), exact ca Luna reala.
+            create_sphere(moon["name"], scene_radius(moon["radius"]), (moon["distance"], 0.0, 0.0),
                           moon_mat, collection, parent=moon_pivot)
             create_orbit_ring(moon["name"] + "_Orbit", moon["distance"], orbit_mat,
                               collection, parent=moon_pivot,
                               minor_radius=0.012, segments=96)
-            animate_z_rotation(moon_pivot, moon["orbit_revs"])
+            animate_z_rotation(moon_pivot, loop_revs(moon["orbit_days"], MAX_ORBIT_REVS))
 
     # --- Camera --------------------------------------------------------------
-    create_camera(scene, collection)
+    outer_radius = max(scene_distance(p["au"]) for p in PLANETS)
+    create_camera(scene, collection, outer_radius)
+
+    print_layout()
 
     scene.frame_set(FRAME_START)
     print("Sistem solar construit: cadrele %d-%d" % (FRAME_START, FRAME_END))
