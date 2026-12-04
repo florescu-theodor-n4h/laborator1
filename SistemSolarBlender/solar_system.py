@@ -70,23 +70,27 @@ CAMERA_ELEVATION_DEG = 40.0
 #   orbit_days  = perioada orbitala (cat dureaza un "an" al planetei)
 #   spin_days   = perioada de rotatie siderala; NEGATIVA = rotatie retrograda
 #                 (Venus se roteste invers fata de celelalte planete)
+#   tilt_deg    = inclinarea axei de rotatie fata de planul orbitei. Pentru
+#                 Venus NASA da 177.4 grade; asta e acelasi lucru cu 2.6 grade
+#                 si rotatie inversa, iar noi codificam deja sensul invers prin
+#                 spin_days negativ, deci folosim 2.6.
 # Restul cheilor descriu doar aspectul (materialul procedural).
 PLANETS = [
     {
         "name": "Mercury", "au": 0.387, "radius": 0.383,
-        "orbit_days": 87.97, "spin_days": 58.65,
+        "orbit_days": 87.97, "spin_days": 58.65, "tilt_deg": 0.03,
         "stops": [(0.30, (0.16, 0.15, 0.14, 1.0)), (0.70, (0.58, 0.54, 0.50, 1.0))],
         "scale": 8.0, "detail": 8.0, "distortion": 0.0, "bump": 0.6, "roughness": 0.9,
     },
     {
         "name": "Venus", "au": 0.723, "radius": 0.949,
-        "orbit_days": 224.70, "spin_days": -243.02,
+        "orbit_days": 224.70, "spin_days": -243.02, "tilt_deg": 2.64,
         "stops": [(0.25, (0.55, 0.33, 0.10, 1.0)), (0.75, (0.95, 0.78, 0.42, 1.0))],
         "scale": 4.0, "detail": 5.0, "distortion": 2.5, "bump": 0.1, "roughness": 0.6,
     },
     {
         "name": "Earth", "au": 1.000, "radius": 1.000,
-        "orbit_days": 365.26, "spin_days": 0.997,
+        "orbit_days": 365.26, "spin_days": 0.997, "tilt_deg": 23.44,
         "stops": [
             (0.00, (0.01, 0.05, 0.25, 1.0)),   # ocean adanc
             (0.48, (0.02, 0.18, 0.60, 1.0)),   # ocean de coasta
@@ -107,7 +111,7 @@ PLANETS = [
     },
     {
         "name": "Mars", "au": 1.524, "radius": 0.532,
-        "orbit_days": 686.98, "spin_days": 1.026,
+        "orbit_days": 686.98, "spin_days": 1.026, "tilt_deg": 25.19,
         "stops": [(0.30, (0.30, 0.06, 0.02, 1.0)), (0.70, (0.80, 0.28, 0.08, 1.0))],
         "scale": 6.0, "detail": 8.0, "distortion": 0.2, "bump": 0.5, "roughness": 0.85,
     },
@@ -282,13 +286,25 @@ def animate_z_rotation(obj, revolutions):
     """
     if revolutions == 0:
         return
-    obj.rotation_mode = "XYZ"
     obj.rotation_euler[2] = 0.0
     obj.keyframe_insert(data_path="rotation_euler", index=2, frame=FRAME_START)
     obj.rotation_euler[2] = math.tau * revolutions
     obj.keyframe_insert(data_path="rotation_euler", index=2, frame=LOOP_END_KEY)
     force_linear(obj)
     obj.rotation_euler[2] = 0.0
+
+
+def set_axial_tilt(obj, tilt_deg):
+    """Inclina axa de rotatie proprie a obiectului cu tilt_deg grade (in jurul lui X).
+
+    Ordinea rotatiilor conteaza. Cu modul implicit "XYZ" Blender aplica intai
+    X, apoi Z: rotatia Z (animata) ar avea loc in jurul axei verticale a
+    parintelui, nu in jurul axei inclinate a planetei. Cu modul "ZYX" matricea
+    este Rx(inclinare) * Rz(rotatie): planeta se roteste intai in jurul axei
+    ei, iar apoi aceasta axa este inclinata, exact ca in realitate.
+    """
+    obj.rotation_mode = "ZYX"
+    obj.rotation_euler[0] = math.radians(tilt_deg)
 
 
 def create_empty(name, location, parent, collection, size=0.4):
@@ -602,30 +618,50 @@ def main():
     orbit_mat = make_orbit_material()
 
     # --- Planetele -----------------------------------------------------------
+    # Ierarhia pentru fiecare planeta (fiecare nivel aplica o transformare,
+    # iar transformarile se compun de la parinte la copil):
+    #
+    #   <nume>_Pivot   in origine, se roteste de N ori      -> orbita
+    #     <nume>_Anchor  la distanta d, se roteste de -N ori -> anuleaza rotatia
+    #       <nume>       inclinata pe X, se roteste pe Z     -> rotatia proprie
+    #       Moon_Pivot   (doar la Pamant) orbita Lunii
+    #
+    # De ce ancora? Matricea pivotului este R(t), iar ancora adauga T(d)*R(-t).
+    # Produsul R(t) * T(d) * R(-t) este o translatie pura: ancora se plimba pe
+    # cerc dar NU se roteste. Fara ea, axa inclinata a Pamantului s-ar invarti
+    # odata cu orbita; in realitate axa ramane fixa in spatiu (de aceea exista
+    # anotimpuri: emisfera nordica e inclinata spre Soare vara si opus iarna).
     for spec in PLANETS:
         name = spec["name"]
         distance = scene_distance(spec["au"])
+        orbit_revs = loop_revs(spec["orbit_days"], MAX_ORBIT_REVS)
 
-        # Pivot (Empty) in origine: rotindu-l, planeta copil se roteste in jurul Soarelui.
         pivot = create_empty(name + "_Pivot", (0.0, 0.0, 0.0), None, collection)
+        anchor = create_empty(name + "_Anchor", (distance, 0.0, 0.0), pivot,
+                              collection, size=0.25)
 
         material = make_rocky_material(
             name + "_Mat", spec["stops"], spec["scale"], spec["detail"],
             spec["distortion"], spec["bump"], spec["roughness"],
         )
-        planet = create_sphere(name, scene_radius(spec["radius"]), (distance, 0.0, 0.0),
-                               material, collection, parent=pivot)
+        planet = create_sphere(name, scene_radius(spec["radius"]), (0.0, 0.0, 0.0),
+                               material, collection, parent=anchor)
+        set_axial_tilt(planet, spec["tilt_deg"])
 
         create_orbit_ring(name + "_Orbit", distance, orbit_mat, collection)
 
-        animate_z_rotation(pivot, loop_revs(spec["orbit_days"], MAX_ORBIT_REVS))
+        animate_z_rotation(pivot, orbit_revs)
+        animate_z_rotation(anchor, -orbit_revs)
         animate_z_rotation(planet, loop_revs(spec["spin_days"], MAX_SPIN_REVS))
 
         # --- Luna (se roteste in jurul Pamantului) ----------------------------
+        # Pivotul Lunii este copilul ancorei (nu al planetei), deci orbita
+        # Lunii nu este inclinata odata cu axa Pamantului si nu este antrenata
+        # de rotatia lui zilnica.
         moon = spec.get("moon")
         if moon:
-            moon_pivot = create_empty(moon["name"] + "_Pivot", (distance, 0.0, 0.0),
-                                      pivot, collection, size=0.25)
+            moon_pivot = create_empty(moon["name"] + "_Pivot", (0.0, 0.0, 0.0),
+                                      anchor, collection, size=0.25)
             moon_mat = make_rocky_material(
                 moon["name"] + "_Mat", moon["stops"], moon["scale"], moon["detail"],
                 moon["distortion"], moon["bump"], moon["roughness"],
@@ -633,10 +669,11 @@ def main():
             # Luna nu primeste rotatie proprie: fiind copilul pivotului care se
             # roteste, se intoarce o data pe orbita, deci arata Pamantului mereu
             # aceeasi fata (rotatie sincrona), exact ca Luna reala.
-            create_sphere(moon["name"], scene_radius(moon["radius"]), (moon["distance"], 0.0, 0.0),
+            create_sphere(moon["name"], scene_radius(moon["radius"]),
+                          (moon["distance"], 0.0, 0.0),
                           moon_mat, collection, parent=moon_pivot)
             create_orbit_ring(moon["name"] + "_Orbit", moon["distance"], orbit_mat,
-                              collection, parent=moon_pivot,
+                              collection, parent=anchor,
                               minor_radius=0.012, segments=96)
             animate_z_rotation(moon_pivot, loop_revs(moon["orbit_days"], MAX_ORBIT_REVS))
 
