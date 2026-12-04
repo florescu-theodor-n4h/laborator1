@@ -26,7 +26,7 @@ LOOP_END_KEY = FRAME_END + 1
 # Scara scenei
 #
 # Sistemul solar real nu incape pe ecran la scara: Soarele are 109 raze
-# terestre, iar Marte este la 1.5 UA (1 UA = 23 455 raze terestre). De aceea
+# terestre, iar Marte este la 1.5 UA (1 UA ~ 23 500 raze terestre). De aceea
 # NU inventam numere pentru fiecare planeta, ci pornim de la datele reale si
 # le trecem prin cateva formule simple, cu parametrii de mai jos.
 # -----------------------------------------------------------------------------
@@ -112,7 +112,7 @@ PLANETS = [
         "scale": 3.0, "detail": 6.0, "distortion": 0.3, "bump": 0.15, "roughness": 0.45,
         "polar_cap": 0.91,
         "moon": {
-            # Distanta Lunii este aleasa artistic (la scara ar fi 0.08 unitati,
+            # Distanta Lunii este aleasa artistic (la scara ar fi 0.02 unitati,
             # adica in interiorul Pamantului marit). Luna nu are "spin_days":
             # are rotatie sincrona (aceeasi fata spre Pamant), vezi main().
             "name": "Moon", "distance": 1.3, "radius": 0.273,
@@ -210,7 +210,11 @@ def validate_layout():
 
 
 def print_layout():
-    """Afiseaza in consola valorile calculate, ca sa poata fi verificate."""
+    """Afiseaza in consola valorile calculate, ca sa poata fi verificate.
+
+    Coloanele "orbite" si "rotatii" arata valoarea reala -> valoarea folosita
+    (rotunjita si limitata). Distanta Lunii este masurata fata de Pamant.
+    """
     print("%-8s %9s %9s %12s %12s" % ("corp", "distanta", "raza", "orbite", "rotatii"))
     print("%-8s %9.2f %9.2f %12s %5.1f -> %3d" % (
         "Sun", 0.0, SUN_RADIUS, "-", LOOP_DAYS / SUN_SPIN_DAYS,
