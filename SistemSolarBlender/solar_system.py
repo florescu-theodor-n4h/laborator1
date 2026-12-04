@@ -129,6 +129,17 @@ def disable_shadow_casting(obj):
         pass
 
 
+def enable_nodes(idblock):
+    """Activeaza editorul de noduri pentru un material sau world.
+
+    Pana la Blender 5.0 trebuia setat `use_nodes = True`; din 5.0 nodurile sunt
+    mereu active, iar proprietatea este depreciata (genereaza avertismente).
+    """
+    if bpy.app.version < (5, 0, 0):
+        idblock.use_nodes = True
+    return idblock.node_tree
+
+
 def configure_ramp(ramp_node, stops, interpolation="LINEAR"):
     """Completeaza un nod ColorRamp cu opriri (pozitie, rgba) sortate dupa pozitie."""
     ramp = ramp_node.color_ramp
@@ -235,8 +246,7 @@ def create_orbit_ring(name, radius, material, collection, parent=None,
 def make_sun_material():
     """Soarele emite lumina proprie: zgomot -> ColorRamp portocaliu/galben -> Emission."""
     mat = bpy.data.materials.new("Sun_Emission")
-    mat.use_nodes = True
-    nt = mat.node_tree
+    nt = enable_nodes(mat)
     nt.nodes.clear()
 
     out = nt.nodes.new("ShaderNodeOutputMaterial")
@@ -271,8 +281,7 @@ def make_sun_material():
 def make_rocky_material(name, stops, scale, detail, distortion, bump, roughness):
     """Material procedural simplu (Principled BSDF): zgomot -> ColorRamp (+ relief)."""
     mat = bpy.data.materials.new(name)
-    mat.use_nodes = True
-    nt = mat.node_tree
+    nt = enable_nodes(mat)
     nt.nodes.clear()
 
     out = nt.nodes.new("ShaderNodeOutputMaterial")
@@ -313,8 +322,7 @@ def make_rocky_material(name, stops, scale, detail, distortion, bump, roughness)
 def make_orbit_material():
     """Material emisiv albastru pentru inelele orbitelor (vizibile si in umbra)."""
     mat = bpy.data.materials.new("Orbit_Ring_Mat")
-    mat.use_nodes = True
-    nt = mat.node_tree
+    nt = enable_nodes(mat)
     nt.nodes.clear()
     out = nt.nodes.new("ShaderNodeOutputMaterial")
     emit = nt.nodes.new("ShaderNodeEmission")
@@ -331,8 +339,7 @@ def make_orbit_material():
 def build_world(scene):
     """Fundalul: cer negru cu stele obtinute din varfurile unui zgomot."""
     world = bpy.data.worlds.new("Starfield_World")
-    world.use_nodes = True
-    nt = world.node_tree
+    nt = enable_nodes(world)
     nt.nodes.clear()
 
     out = nt.nodes.new("ShaderNodeOutputWorld")
