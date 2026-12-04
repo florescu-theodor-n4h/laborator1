@@ -64,6 +64,12 @@ SUN_MAX_SPIN_REVS = 1         # textura mare a Soarelui ar "fierbe" daca s-ar ro
 CAMERA_DISTANCE_FACTOR = 3.3
 CAMERA_ELEVATION_DEG = 40.0
 
+# Cerul instelat (vezi build_world):
+STAR_SCALE = 150.0            # cate celule (deci stele) pe radian: densitatea
+STAR_SIZE = 0.08              # raza unei stele, ca fractiune din celula
+STAR_BRIGHTNESS_EXP = 4.0     # cat de rare sunt stelele stralucitoare
+STAR_STRENGTH = 3.0           # luminozitatea generala a cerului
+
 # Date reale (NASA Planetary Fact Sheet), rotunjite:
 #   au          = distanta medie fata de Soare, in unitati astronomice
 #   radius      = raza raportata la raza Pamantului
@@ -495,7 +501,20 @@ def make_orbit_material():
 # Fundal (world), lumina, camera, setari de randare
 # =============================================================================
 def build_world(scene):
-    """Fundalul: cer negru cu stele obtinute din varfurile unui zgomot."""
+    """Fundalul: cer negru cu stele punctiforme de luminozitate aleatoare.
+
+    Textura Voronoi imparte spatiul in celule si pune in fiecare celula un
+    singur punct aleator. Iesirea "Distance" este distanta pana la cel mai
+    apropiat punct, deci:
+        stea   = 1 acolo unde Distance < STAR_SIZE, 0 in rest (ColorRamp)
+        lumina = (culoarea aleatoare a celulei) ** STAR_BRIGHTNESS_EXP
+    Ridicarea la putere face ca majoritatea stelelor sa fie slabe si doar
+    cateva stralucitoare, ca pe cerul real. Coordonata "Generated" a fundalului
+    este directia razei de vedere, deci stelele raman fixe pe cer (la infinit)
+    indiferent unde se afla camera.
+    (Varianta veche folosea varfurile unui zgomot Noise: acestea au forme si
+    densitate necontrolate si dadeau un aspect de "purici" pe tot ecranul.)
+    """
     world = bpy.data.worlds.new("Starfield_World")
     nt = enable_nodes(world)
     nt.nodes.clear()
@@ -503,33 +522,41 @@ def build_world(scene):
     out = nt.nodes.new("ShaderNodeOutputWorld")
     bg = nt.nodes.new("ShaderNodeBackground")
     coord = nt.nodes.new("ShaderNodeTexCoord")
-    noise = nt.nodes.new("ShaderNodeTexNoise")
+    voronoi = nt.nodes.new("ShaderNodeTexVoronoi")
     ramp = nt.nodes.new("ShaderNodeValToRGB")
+    brightness = nt.nodes.new("ShaderNodeMath")
+    stars = nt.nodes.new("ShaderNodeMath")
 
-    coord.location = (-900, 0)
-    noise.location = (-700, 0)
-    ramp.location = (-450, 0)
-    bg.location = (-150, 0)
+    coord.location = (-1000, 0)
+    voronoi.location = (-800, 0)
+    ramp.location = (-550, 150)
+    brightness.location = (-550, -150)
+    stars.location = (-300, 0)
+    bg.location = (-100, 0)
     out.location = (100, 0)
 
-    noise.noise_dimensions = "3D"
-    noise.inputs["Scale"].default_value = 400.0
-    noise.inputs["Detail"].default_value = 1.0
-    noise.inputs["Roughness"].default_value = 0.5
+    voronoi.voronoi_dimensions = "3D"
+    voronoi.feature = "F1"
+    voronoi.inputs["Scale"].default_value = STAR_SCALE
 
-    # Negru peste tot, cu exceptia varfurilor mici ale zgomotului, care devin stele.
+    # Discul unei stele: alb in centrul celulei, negru de la STAR_SIZE incolo.
     configure_ramp(ramp, [
-        (0.00, (0.0, 0.0, 0.0, 1.0)),
-        (0.68, (0.0, 0.0, 0.0, 1.0)),
-        (0.74, (1.0, 1.0, 1.0, 1.0)),
+        (0.0, (1.0, 1.0, 1.0, 1.0)),
+        (STAR_SIZE, (0.0, 0.0, 0.0, 1.0)),
     ])
 
-    bg.inputs["Color"].default_value = (0.0, 0.0, 0.0, 1.0)
-    bg.inputs["Strength"].default_value = 3.0
+    brightness.operation = "POWER"
+    brightness.inputs[1].default_value = STAR_BRIGHTNESS_EXP
+    stars.operation = "MULTIPLY"
 
-    nt.links.new(coord.outputs["Generated"], noise.inputs["Vector"])
-    nt.links.new(noise.outputs["Fac"], ramp.inputs["Fac"])
-    nt.links.new(ramp.outputs["Color"], bg.inputs["Color"])
+    bg.inputs["Strength"].default_value = STAR_STRENGTH
+
+    nt.links.new(coord.outputs["Generated"], voronoi.inputs["Vector"])
+    nt.links.new(voronoi.outputs["Distance"], ramp.inputs["Fac"])
+    nt.links.new(voronoi.outputs["Color"], brightness.inputs[0])
+    nt.links.new(ramp.outputs["Color"], stars.inputs[0])
+    nt.links.new(brightness.outputs["Value"], stars.inputs[1])
+    nt.links.new(stars.outputs["Value"], bg.inputs["Color"])
     nt.links.new(bg.outputs["Background"], out.inputs["Surface"])
 
     scene.world = world
