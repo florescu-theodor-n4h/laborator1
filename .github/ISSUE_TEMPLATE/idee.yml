@@ -1,0 +1,15 @@
+name: Idee / imbunatatire
+description: O functionalitate noua sau o imbunatatire.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idee
+    attributes:
+      label: Ce ar trebui adaugat sau schimbat
+    validations:
+      required: true
+  - type: textarea
+    id: motiv
+    attributes:
+      label: De ce
+      description: Ce problema rezolva sau ce ar face mai bine.
