@@ -7,7 +7,7 @@ public class Program {
     {
         Console.WriteLine("Hello, World!");
         ushort shortVar = 12;
-        char charVar = 12;
+        char charVar = (char)12;
         charVar=(char)shortVar;
         Console.WriteLine("destinationVar: {0}\n", charVar);
 

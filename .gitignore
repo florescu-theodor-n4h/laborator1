@@ -55,3 +55,25 @@ CodeCoverage/
 *.VisualState.xml
 TestResult.xml
 nunit-*.xml
+
+# Visual Studio (setari locale ale fiecarui utilizator, nu se versioneaza)
+.vs/
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Blender (copii de siguranta create automat la salvare)
+*.blend1
+*.blend2
+
+# Sistem de operare
+.DS_Store
+Thumbs.db
+desktop.ini

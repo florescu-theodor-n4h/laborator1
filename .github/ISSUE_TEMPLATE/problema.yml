@@ -1,0 +1,32 @@
+name: Problema (bug)
+description: Ceva nu functioneaza cum ar trebui.
+labels: [bug]
+body:
+  - type: dropdown
+    id: componenta
+    attributes:
+      label: Componenta
+      options:
+        - Proiect C# (ProiectLaboratorGPC1)
+        - Script Blender (SistemSolarBlender)
+        - CI / configurare repository
+    validations:
+      required: true
+  - type: textarea
+    id: descriere
+    attributes:
+      label: Ce s-a intamplat
+      description: Ce ai facut, ce te asteptai sa se intample si ce s-a intamplat de fapt.
+    validations:
+      required: true
+  - type: textarea
+    id: eroare
+    attributes:
+      label: Mesajul de eroare
+      description: Copiaza textul din consola, daca exista.
+      render: text
+  - type: input
+    id: versiune
+    attributes:
+      label: Versiune
+      description: Ex. Blender 5.3, Visual Studio 2022, .NET 8.

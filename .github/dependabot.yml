@@ -1,0 +1,17 @@
+# Dependabot deschide automat pull request-uri cand apar versiuni noi ale
+# actiunilor folosite in CI sau ale pachetelor NuGet din proiectul C#.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: "CI"
+
+  - package-ecosystem: nuget
+    directory: /
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: "NuGet"

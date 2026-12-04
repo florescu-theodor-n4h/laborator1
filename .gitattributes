@@ -61,3 +61,21 @@
 #*.PDF   diff=astextplain
 #*.rtf   diff=astextplain
 #*.RTF   diff=astextplain
+
+###############################################################################
+# Scripturi si configurari: mereu LF, indiferent de sistemul de operare,
+# ca sa ruleze la fel pe Windows, Linux (CI) si in Blender.
+###############################################################################
+*.py      text eol=lf
+*.sh      text eol=lf
+*.yml     text eol=lf
+*.yaml    text eol=lf
+*.md      text
+
+###############################################################################
+# Fisiere binare: git nu incearca sa le compare sau sa le converteasca.
+###############################################################################
+*.png     binary
+*.jpg     binary
+*.jpeg    binary
+*.blend   binary
