@@ -224,11 +224,18 @@ def shade_smooth(obj):
 
 
 def disable_shadow_casting(obj):
-    """Obiectul nu mai arunca umbra (Soarele si orbitele nu trebuie sa blocheze lumina)."""
-    try:
+    """Obiectul nu mai arunca umbra (Soarele si orbitele nu trebuie sa blocheze lumina).
+
+    Lumina punctiforma se afla IN interiorul sferei Soarelui; daca sfera ar
+    arunca umbra, toata scena ar ramane in intuneric.
+    * Cycles si EEVEE din Blender 4.2+: proprietatea obiectului visible_shadow.
+    * EEVEE vechi (Blender 4.0 / 4.1): setarea shadow_method a materialului.
+    """
+    if hasattr(obj, "visible_shadow"):
         obj.visible_shadow = False
-    except AttributeError:
-        pass
+    for mat in obj.data.materials:
+        if mat is not None and hasattr(mat, "shadow_method"):
+            mat.shadow_method = "NONE"
 
 
 def enable_nodes(idblock):
