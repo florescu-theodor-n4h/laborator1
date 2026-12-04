@@ -1,0 +1,51 @@
+# Integrare continua: la fiecare push pe master si la fiecare pull request
+# se verifica automat ca proiectul compileaza si ca scriptul Blender merge.
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Un push nou pe aceeasi ramura anuleaza verificarea veche, inca nefinalizata.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  csharp:
+    name: Compilare C# (.NET)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      # SDK-ul .NET 8 compileaza si proiectele net7.0 (verificat local).
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "8.0.x"
+      - name: Compilare
+        run: dotnet build laborator1.sln --configuration Release
+        env:
+          DOTNET_NOLOGO: "1"
+          DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+
+  python:
+    name: Scripturi Python / Blender
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      # bpy 5.3 (Blender ca modul Python) are nevoie de Python 3.13.
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - name: Verificare sintaxa (toate fisierele .py)
+        run: python -m compileall -q .
+      - name: Instalare Blender (bpy)
+        if: hashFiles('SistemSolarBlender/solar_system.py') != ''
+        run: pip install bpy==5.3.0
+      - name: Test scena sistem solar
+        if: hashFiles('SistemSolarBlender/solar_system.py') != ''
+        run: python SistemSolarBlender/tests/test_scena.py
