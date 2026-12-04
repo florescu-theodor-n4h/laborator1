@@ -164,6 +164,51 @@ def loop_revs(period_days, max_abs):
     return int(math.copysign(revs, real))
 
 
+def body_reach(spec):
+    """Cat de departe de centrul planetei ajunge "sistemul" ei (planeta + luna)."""
+    reach = scene_radius(spec["radius"])
+    moon = spec.get("moon")
+    if moon:
+        reach = max(reach, moon["distance"] + scene_radius(moon["radius"]))
+    return reach
+
+
+def validate_layout():
+    """Verifica parametrii INAINTE de a sterge scena; opreste scriptul la eroare.
+
+    Orbitele sunt cercuri concentrice, deci doua corpuri nu se pot ciocni
+    niciodata daca inelele ocupate de ele nu se suprapun:
+        inel_i = [d_i - raza_sistem_i, d_i + raza_sistem_i]
+    Este suficient sa comparam fiecare planeta cu vecina ei (dupa distanta).
+    Daca modificati scara (AU_TO_UNITS, RADIUS_EXPONENT, ...) si apare o
+    suprapunere, mesajul spune exact care corpuri si cu cat.
+    """
+    errors = []
+    if FRAME_END <= FRAME_START:
+        errors.append("FRAME_END (%d) trebuie sa fie dupa FRAME_START (%d)"
+                      % (FRAME_END, FRAME_START))
+
+    ordered = sorted(PLANETS, key=lambda p: p["au"])
+    previous_name, previous_outer = "Sun", SUN_RADIUS
+    for spec in ordered:
+        distance = scene_distance(spec["au"])
+        reach = body_reach(spec)
+        inner = distance - reach
+        if inner <= previous_outer:
+            errors.append("%s (de la %.2f) se suprapune cu %s (pana la %.2f)"
+                          % (spec["name"], inner, previous_name, previous_outer))
+        moon = spec.get("moon")
+        if moon:
+            gap = moon["distance"] - scene_radius(moon["radius"]) - scene_radius(spec["radius"])
+            if gap <= 0:
+                errors.append("%s intra in %s (distanta %.2f prea mica)"
+                              % (moon["name"], spec["name"], moon["distance"]))
+        previous_name, previous_outer = spec["name"], distance + reach
+
+    if errors:
+        raise ValueError("Configuratie invalida:\n  - " + "\n  - ".join(errors))
+
+
 def print_layout():
     """Afiseaza in consola valorile calculate, ca sa poata fi verificate."""
     print("%-8s %9s %9s %12s %12s" % ("corp", "distanta", "raza", "orbite", "rotatii"))
@@ -718,6 +763,10 @@ def create_camera(scene, collection, outer_radius):
 # Construirea scenei
 # =============================================================================
 def main():
+    # Intai verificam datele, apoi stergem scena: la o eroare de configurare
+    # fisierul utilizatorului ramane neatins.
+    validate_layout()
+
     scene = bpy.context.scene
     clear_scene(scene)
 
